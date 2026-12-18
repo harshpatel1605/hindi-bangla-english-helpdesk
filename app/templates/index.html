@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trilingual Helpdesk — Day 1 Thin Slice</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --text: #16202a;
+      --muted: #5b6775;
+      --border: #dfe5ec;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --ok-bg: #ecfdf3;
+      --ok-border: #86efac;
+      --ok-text: #166534;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+    main {
+      max-width: 1120px;
+      margin: 24px auto;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    .banner {
+      grid-column: 1 / -1;
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+      color: var(--ok-text);
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin: 12px 0 4px;
+    }
+    input, textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font: inherit;
+      font-size: 14px;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    button {
+      margin-top: 16px;
+      width: 100%;
+      padding: 10px 14px;
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    .queues-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .queue-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      background: #fafbfd;
+    }
+    .queue-box .q-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .queue-box .q-desc {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .count {
+      background: #e2e8f0;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #eef2ff;
+      color: #3730a3;
+    }
+    .urg-urgent { background: #fee2e2; color: #991b1b; }
+    .urg-high { background: #ffedd5; color: #9a3412; }
+    .urg-medium { background: #fef9c3; color: #854d0e; }
+    .urg-low { background: #f1f5f9; color: #475569; }
+    .empty {
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Cehpoint Trilingual Helpdesk</h1>
+    <p>Hindi, Bangla, and English support intake with automatic queue routing</p>
+  </header>
+
+  <main>
+    {% if created_ticket %}
+    <div class="banner">
+      Ticket <strong>{{ created_ticket }}</strong> created and routed to queue <strong>{{ created_queue }}</strong>.
+    </div>
+    {% endif %}
+
+    <section class="card">
+      <h2>Submit a Support Ticket</h2>
+      <form method="post" action="/tickets">
+        <label for="customer_name">Your Name</label>
+        <input id="customer_name" name="customer_name" required placeholder="e.g. Ananya Chatterjee" />
+
+        <label for="customer_email">Email</label>
+        <input id="customer_email" name="customer_email" type="email" required placeholder="ananya@company.in" />
+
+        <label for="subject">Subject</label>
+        <input id="subject" name="subject" required placeholder="Hindi, Bangla, English, Hinglish, or Banglish" />
+
+        <label for="body">Message</label>
+        <textarea id="body" name="body" required placeholder="Describe your issue in Hindi, Bangla, or English..."></textarea>
+
+        <button type="submit">Submit Ticket</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Queues</h2>
+      <div class="queues-grid">
+        {% for q in queues %}
+        <div class="queue-box">
+          <div class="q-top">
+            <span>{{ q.name }}</span>
+            <span class="count">{{ q.ticket_count }}</span>
+          </div>
+          <div class="q-desc">{{ q.description }} (SLA: {{ q.sla_minutes }}m)</div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <h2>Recent Tickets</h2>
+      {% if tickets %}
+      <table>
+        <thead>
+          <tr>
+            <th>Ticket</th>
+            <th>Subject</th>
+            <th>Lang / Script</th>
+            <th>Category</th>
+            <th>Urgency</th>
+            <th>Queue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in tickets %}
+          <tr>
+            <td><strong>{{ t.ticket_number }}</strong><br><span style="color:var(--muted)">{{ t.customer_name }}</span></td>
+            <td>{{ t.subject }}</td>
+            <td><span class="badge">{{ t.language }}</span> <span style="color:var(--muted)">{{ t.script }}</span></td>
+            <td>{{ t.category }}</td>
+            <td><span class="badge urg-{{ t.urgency }}">{{ t.urgency }}</span></td>
+            <td><strong>{{ t.queue_slug }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty">No tickets submitted yet. Submit one on the left to see it land in a queue.</div>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>
