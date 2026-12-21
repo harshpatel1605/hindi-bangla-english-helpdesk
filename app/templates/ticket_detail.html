@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ticket {{ ticket.ticket_number }} — Cehpoint Helpdesk</title>
+  <style>
+    :root {
+      --bg: #f6f8fb; --card: #ffffff; --text: #16202a; --muted: #5b6775;
+      --border: #dfe5ec; --accent: #1d4ed8; --ok-bg: #ecfdf3; --ok-border: #86efac; --ok-text: #166534;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 18px; }
+    nav a { text-decoration: none; color: var(--text); font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: #fff; margin-left: 8px; }
+    main { max-width: 1080px; margin: 24px auto; padding: 0 20px; display: grid; grid-template-columns: 1fr 340px; gap: 24px; align-items: start; }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    .banner { grid-column: 1 / -1; background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok-text); padding: 12px 16px; border-radius: 8px; font-size: 14px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; background: #eef2ff; color: #3730a3; }
+    .msg { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; background: #fff; }
+    .msg.system { background: #f8fafc; border-style: dashed; font-size: 13px; color: var(--muted); }
+    .msg-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+    input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 14px; }
+    button { margin-top: 14px; width: 100%; padding: 10px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>{{ ticket.ticket_number }} — {{ ticket.subject }}</h1>
+    <nav>
+      <a href="/">Intake &amp; Queues</a>
+      <a href="/admin">Admin Rules &amp; Accuracy</a>
+    </nav>
+  </header>
+
+  <main>
+    {% if rerouted %}
+    <div class="banner">Ticket rerouted and feedback recorded in routing history.</div>
+    {% endif %}
+
+    <div>
+      <section class="card">
+        <div class="meta">
+          <span>Customer: <strong>{{ ticket.customer_name }}</strong> ({{ ticket.customer_email }})</span>
+          <span>Language: <span class="badge">{{ ticket.language }} ({{ ticket.script }})</span></span>
+          <span>Category: <span class="badge">{{ ticket.category }}</span></span>
+          <span>Urgency: <span class="badge">{{ ticket.urgency }}</span></span>
+          <span>Confidence: <strong>{{ "%.0f"|format(ticket.confidence * 100) }}%</strong></span>
+          <span>Queue: <strong>{{ ticket.queue_slug }}</strong></span>
+        </div>
+
+        <h2>Ticket History</h2>
+        {% for m in messages %}
+        <div class="msg {% if m.sender_type == 'system' %}system{% endif %}">
+          <div class="msg-head">
+            <strong>{{ m.sender_name }} ({{ m.sender_type }})</strong>
+            <span>{{ m.created_at }}</span>
+          </div>
+          <div>{{ m.body }}</div>
+        </div>
+        {% endfor %}
+      </section>
+
+      <section class="card">
+        <h2>Agent Corrections / Reroutes</h2>
+        {% if corrections %}
+          {% for c in corrections %}
+          <div class="msg system">
+            <div><strong>{{ c.agent_name }}</strong> at {{ c.created_at }}</div>
+            <div>Queue: {{ c.old_queue_slug }} &rarr; <strong>{{ c.new_queue_slug }}</strong> | Category: {{ c.old_category }} &rarr; {{ c.new_category }} | Urgency: {{ c.old_urgency }} &rarr; {{ c.new_urgency }}</div>
+            {% if c.reason %}<div>Reason: {{ c.reason }}</div>{% endif %}
+          </div>
+          {% endfor %}
+        {% else %}
+          <div style="color:var(--muted);font-size:14px;">No manual reroutes recorded for this ticket yet.</div>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="card">
+      <h2>Reroute / Correct Ticket</h2>
+      <form method="post" action="/tickets/{{ ticket.id }}/reroute">
+        <label for="agent_name">Agent Name</label>
+        <input id="agent_name" name="agent_name" value="Harsh Patel" required />
+
+        <label for="new_queue_slug">Target Queue</label>
+        <select id="new_queue_slug" name="new_queue_slug">
+          {% for q in queues %}
+          <option value="{{ q.slug }}" {% if q.slug == ticket.queue_slug %}selected{% endif %}>{{ q.name }} ({{ q.slug }})</option>
+          {% endfor %}
+        </select>
+
+        <label for="new_category">Corrected Category</label>
+        <select id="new_category" name="new_category">
+          {% for cat in categories %}
+          <option value="{{ cat }}" {% if cat == ticket.category %}selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
+
+        <label for="new_urgency">Corrected Urgency</label>
+        <select id="new_urgency" name="new_urgency">
+          {% for u in urgencies %}
+          <option value="{{ u }}" {% if u == ticket.urgency %}selected{% endif %}>{{ u }}</option>
+          {% endfor %}
+        </select>
+
+        <label for="reason">Reason for Correction</label>
+        <textarea id="reason" name="reason" rows="3" placeholder="e.g. Misclassified romanised Bangla billing query"></textarea>
+
+        <button type="submit">Save Reroute &amp; Feedback</button>
+      </form>
+    </aside>
+  </main>
+</body>
+</html>

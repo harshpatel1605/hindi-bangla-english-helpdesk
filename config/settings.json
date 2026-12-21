@@ -1,0 +1,7 @@
+{
+  "classifier_mode": "local_ml",
+  "triage_confidence_threshold": 0.60,
+  "model_artifact_path": "data/models/classifier_bundle.joblib",
+  "llm_endpoint": "",
+  "llm_model": ""
+}

@@ -1,0 +1,38 @@
+{
+  "en": {
+    "count": 120,
+    "language_accuracy": 100.0,
+    "category_accuracy": 100.0,
+    "urgency_accuracy": 87.5
+  },
+  "hi": {
+    "count": 120,
+    "language_accuracy": 100.0,
+    "category_accuracy": 100.0,
+    "urgency_accuracy": 83.33
+  },
+  "hi-latn": {
+    "count": 120,
+    "language_accuracy": 100.0,
+    "category_accuracy": 100.0,
+    "urgency_accuracy": 88.33
+  },
+  "bn": {
+    "count": 120,
+    "language_accuracy": 100.0,
+    "category_accuracy": 100.0,
+    "urgency_accuracy": 86.67
+  },
+  "bn-latn": {
+    "count": 120,
+    "language_accuracy": 100.0,
+    "category_accuracy": 100.0,
+    "urgency_accuracy": 85.83
+  },
+  "overall": {
+    "count": 600,
+    "language_accuracy": 100.0,
+    "category_accuracy": 100.0,
+    "urgency_accuracy": 86.33
+  }
+}

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Routing Rules &amp; Accuracy — Cehpoint Helpdesk</title>
+  <style>
+    :root {
+      --bg: #f6f8fb; --card: #ffffff; --text: #16202a; --muted: #5b6775;
+      --border: #dfe5ec; --accent: #1d4ed8; --ok-bg: #ecfdf3; --ok-border: #86efac; --ok-text: #166534;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    header h1 { margin: 0; font-size: 19px; }
+    nav { display: flex; gap: 10px; }
+    nav a { text-decoration: none; color: var(--text); font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+    nav a.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    main { max-width: 1160px; margin: 24px auto; padding: 0 20px; display: grid; gap: 24px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    .banner { background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok-text); padding: 12px 16px; border-radius: 8px; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; }
+    input, select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 5px; font: inherit; font-size: 13px; }
+    button { padding: 7px 12px; background: var(--accent); color: #fff; border: 0; border-radius: 5px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #e2e8f0; color: #1e293b; }
+    .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+    .grid-form label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+    .grid-form input, .grid-form select { width: 100%; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Admin: Routing Rules &amp; Classifier Accuracy</h1>
+      <div style="font-size:13px;color:var(--muted);">
+        Mode: <strong>{{ settings.classifier_mode }}</strong> | Triage threshold: <strong>{{ "%.0f"|format(settings.triage_confidence_threshold * 100) }}%</strong>
+      </div>
+    </div>
+    <nav>
+      <a href="/">Intake &amp; Queues</a>
+      <a href="/admin" class="active">Admin Rules &amp; Accuracy</a>
+    </nav>
+  </header>
+
+  <main>
+    {% if saved %}
+    <div class="banner">Routing rules updated.</div>
+    {% endif %}
+
+    <section class="card">
+      <h2>Editable Routing Rules (Evaluated by Priority)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Priority</th>
+            <th>Rule Name</th>
+            <th>Category</th>
+            <th>Urgency</th>
+            <th>Min Conf.</th>
+            <th>Target Queue</th>
+            <th>Active</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rules %}
+          <tr>
+            <form method="post" action="/admin/rules/{{ r.id }}/update">
+              <td><input type="number" name="priority" value="{{ r.priority }}" style="width:68px;" /></td>
+              <td><input type="text" name="name" value="{{ r.name }}" style="width:210px;" /></td>
+              <td>
+                <select name="category">
+                  <option value="">Any</option>
+                  {% for cat in categories %}
+                  <option value="{{ cat }}" {% if r.category == cat %}selected{% endif %}>{{ cat }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td>
+                <select name="urgency">
+                  <option value="">Any</option>
+                  {% for u in urgencies %}
+                  <option value="{{ u }}" {% if r.urgency == u %}selected{% endif %}>{{ u }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td><input type="number" step="0.05" min="0" max="1" name="min_confidence" value="{{ r.min_confidence }}" style="width:74px;" /></td>
+              <td>
+                <select name="target_queue_slug">
+                  {% for q in queues %}
+                  <option value="{{ q.slug }}" {% if r.target_queue_slug == q.slug %}selected{% endif %}>{{ q.slug }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td><input type="checkbox" name="is_active" {% if r.is_active %}checked{% endif %} /></td>
+              <td style="white-space:nowrap;">
+                <button type="submit">Save</button>
+              </td>
+            </form>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <h3 style="margin:20px 0 10px;font-size:14px;">Add New Routing Rule</h3>
+      <form class="grid-form" method="post" action="/admin/rules">
+        <div>
+          <label>Rule Name</label>
+          <input name="name" required placeholder="e.g. Urgent Billing -> Billing" />
+        </div>
+        <div>
+          <label>Category</label>
+          <select name="category">
+            <option value="">Any</option>
+            {% for cat in categories %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label>Urgency</label>
+          <select name="urgency">
+            <option value="">Any</option>
+            {% for u in urgencies %}<option value="{{ u }}">{{ u }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label>Min Confidence</label>
+          <input type="number" step="0.05" min="0" max="1" name="min_confidence" value="0.60" />
+        </div>
+        <div>
+          <label>Target Queue</label>
+          <select name="target_queue_slug">
+            {% for q in queues %}<option value="{{ q.slug }}">{{ q.name }} ({{ q.slug }})</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label>Priority</label>
+          <input type="number" name="priority" value="15" />
+        </div>
+        <div>
+          <button type="submit">Add Rule</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Per-Language Classifier Accuracy (5-Fold Stratified CV on 600 Tickets)</h2>
+      {% if eval_report %}
+      <table>
+        <thead>
+          <tr>
+            <th>Language</th>
+            <th>Tickets</th>
+            <th>Language Detection</th>
+            <th>Category Accuracy</th>
+            <th>Urgency Accuracy</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for key, row in eval_report.items() %}
+          <tr>
+            <td><strong>{{ key }}</strong></td>
+            <td>{{ row.count }}</td>
+            <td>{{ "%.2f"|format(row.language_accuracy) }}%</td>
+            <td>{{ "%.2f"|format(row.category_accuracy) }}%</td>
+            <td>{{ "%.2f"|format(row.urgency_accuracy) }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div style="color:var(--muted);font-size:14px;">Run <code>python -m scripts.train_and_eval</code> to generate the evaluation report.</div>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Recent Agent Corrections (Feedback Log)</h2>
+      {% if corrections %}
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Ticket</th>
+            <th>Agent</th>
+            <th>Queue Change</th>
+            <th>Category Change</th>
+            <th>Reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in corrections %}
+          <tr>
+            <td>{{ c.created_at }}</td>
+            <td><a href="/tickets/{{ c.ticket_id }}">{{ c.ticket_number }}</a></td>
+            <td>{{ c.agent_name }}</td>
+            <td>{{ c.old_queue_slug }} &rarr; <strong>{{ c.new_queue_slug }}</strong></td>
+            <td>{{ c.old_category }} &rarr; {{ c.new_category }}</td>
+            <td>{{ c.reason or "—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div style="color:var(--muted);font-size:14px;">No agent corrections recorded yet.</div>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>
