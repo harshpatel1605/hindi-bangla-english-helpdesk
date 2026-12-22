@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reports — Cehpoint Helpdesk</title>
+  <style>
+    :root { --bg: #f6f8fb; --card: #ffffff; --text: #16202a; --muted: #5b6775; --border: #dfe5ec; --accent: #1d4ed8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    header h1 { margin: 0; font-size: 19px; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    nav a { text-decoration: none; color: var(--text); font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+    nav a.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    main { max-width: 1160px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .kpi .label { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+    .kpi .val { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Helpdesk Reports</h1>
+      <div style="font-size:13px;color:var(--muted);">Volume by language &amp; category, routing accuracy, and response times</div>
+    </div>
+    <nav>
+      <a href="/">Intake &amp; Queues</a>
+      <a href="/workspace">Agent Workspace</a>
+      <a href="/reports" class="active">Reports</a>
+      <a href="/admin">Admin Rules</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="kpis">
+      <div class="kpi">
+        <div class="label">Total Tickets</div>
+        <div class="val">{{ report.total_tickets }}</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Routing Accuracy (from Corrections)</div>
+        <div class="val">{{ "%.2f"|format(report.routing_accuracy_pct) }}%</div>
+        <div style="font-size:12px;color:var(--muted);">{{ report.rerouted_tickets }} ticket(s) rerouted</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Avg First Response Time</div>
+        <div class="val">{% if report.avg_first_response_min is not none %}{{ report.avg_first_response_min }}m{% else %}—{% endif %}</div>
+        <div style="font-size:12px;color:var(--muted);">{{ report.responded_ticket_count }} ticket(s) replied</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Avg Resolution Time</div>
+        <div class="val">{% if report.avg_resolution_min is not none %}{{ report.avg_resolution_min }}m{% else %}—{% endif %}</div>
+        <div style="font-size:12px;color:var(--muted);">{{ report.resolved_ticket_count }} ticket(s) resolved</div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>Volume by Language</h2>
+        {% if report.by_language %}
+        <table>
+          <thead><tr><th>Language</th><th>Tickets</th></tr></thead>
+          <tbody>
+            {% for r in report.by_language %}
+            <tr><td><strong>{{ r.language }}</strong></td><td>{{ r.count }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div style="color:var(--muted);font-size:14px;">No tickets yet.</div>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>Volume by Category</h2>
+        {% if report.by_category %}
+        <table>
+          <thead><tr><th>Category</th><th>Tickets</th></tr></thead>
+          <tbody>
+            {% for r in report.by_category %}
+            <tr><td><strong>{{ r.category }}</strong></td><td>{{ r.count }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div style="color:var(--muted);font-size:14px;">No tickets yet.</div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Routing Accuracy Audit (Agent Reroutes)</h2>
+      {% if report.recent_corrections %}
+      <table>
+        <thead>
+          <tr><th>Ticket</th><th>Agent</th><th>Queue Change</th><th>Category Change</th><th>Reason</th><th>Time</th></tr>
+        </thead>
+        <tbody>
+          {% for c in report.recent_corrections %}
+          <tr>
+            <td><a href="/tickets/{{ c.ticket_id }}">{{ c.ticket_number }}</a></td>
+            <td>{{ c.agent_name }}</td>
+            <td>{{ c.old_queue_slug }} &rarr; <strong>{{ c.new_queue_slug }}</strong></td>
+            <td>{{ c.old_category }} &rarr; {{ c.new_category }}</td>
+            <td>{{ c.reason or "—" }}</td>
+            <td>{{ c.created_at }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div style="color:var(--muted);font-size:14px;">No agent reroutes recorded yet — current routing accuracy is 100%.</div>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

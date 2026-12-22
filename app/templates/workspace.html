@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Workspace — Cehpoint Helpdesk</title>
+  <style>
+    :root {
+      --bg: #f6f8fb; --card: #ffffff; --text: #16202a; --muted: #5b6775;
+      --border: #dfe5ec; --accent: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    header h1 { margin: 0; font-size: 19px; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    nav a { text-decoration: none; color: var(--text); font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+    nav a.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    main { max-width: 1180px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+    .queues-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+    .q-pill { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; text-decoration: none; color: inherit; background: #fafbfd; display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; }
+    .q-pill.selected { border-color: var(--accent); background: #eff6ff; color: var(--accent); }
+    .status-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+    .status-bar a { text-decoration: none; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text); background: #fff; }
+    .status-bar a.selected { background: var(--text); color: #fff; border-color: var(--text); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 12px; font-weight: 600; background: #eef2ff; color: #3730a3; }
+    .urg-urgent { background: #fee2e2; color: #991b1b; }
+    .urg-high { background: #ffedd5; color: #9a3412; }
+    .urg-medium { background: #fef9c3; color: #854d0e; }
+    .urg-low { background: #f1f5f9; color: #475569; }
+    .sla-ok { background: #ecfdf3; color: #166534; }
+    .sla-warning { background: #ffedd5; color: #9a3412; }
+    .sla-breached { background: #fee2e2; color: #991b1b; }
+    .sla-met { background: #e0f2fe; color: #075985; }
+    .empty { padding: 24px; text-align: center; color: var(--muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Agent Workspace</h1>
+      <div style="font-size:13px;color:var(--muted);">Queues, ticket statuses, and live SLA timers</div>
+    </div>
+    <nav>
+      <a href="/">Intake &amp; Queues</a>
+      <a href="/workspace" class="active">Agent Workspace</a>
+      <a href="/reports">Reports</a>
+      <a href="/admin">Admin Rules</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="queues-row">
+        <a class="q-pill {% if not queue_filter %}selected{% endif %}" href="/workspace{% if status_filter %}?status_filter={{ status_filter }}{% endif %}">
+          <span>All Queues</span>
+        </a>
+        {% for q in queues %}
+        <a class="q-pill {% if queue_filter == q.slug %}selected{% endif %}" href="/workspace?queue_filter={{ q.slug }}{% if status_filter %}&status_filter={{ status_filter }}{% endif %}">
+          <span>{{ q.name }}</span>
+          <span>{{ q.ticket_count }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="status-bar">
+        <span style="font-size:12px;color:var(--muted);font-weight:600;">Status:</span>
+        <a href="/workspace{% if queue_filter %}?queue_filter={{ queue_filter }}{% endif %}" class="{% if not status_filter %}selected{% endif %}">All</a>
+        {% for s in statuses %}
+        <a href="/workspace?{% if queue_filter %}queue_filter={{ queue_filter }}&{% endif %}status_filter={{ s }}" class="{% if status_filter == s %}selected{% endif %}">{{ s }}</a>
+        {% endfor %}
+      </div>
+
+      {% if tickets %}
+      <table>
+        <thead>
+          <tr>
+            <th>Ticket</th>
+            <th>Subject</th>
+            <th>Language</th>
+            <th>Queue</th>
+            <th>Urgency</th>
+            <th>Status</th>
+            <th>SLA Timer</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in tickets %}
+          <tr>
+            <td>
+              <a href="/tickets/{{ t.id }}" style="color:var(--accent);font-weight:600;text-decoration:none;">{{ t.ticket_number }}</a>
+              <br><span style="color:var(--muted)">{{ t.customer_name }}</span>
+            </td>
+            <td>{{ t.subject }}</td>
+            <td><span class="badge">{{ t.language }}</span></td>
+            <td><strong>{{ t.queue_slug }}</strong></td>
+            <td><span class="badge urg-{{ t.urgency }}">{{ t.urgency }}</span></td>
+            <td>{{ t.status }}</td>
+            <td><span class="badge sla-{{ t.sla_state }}">{{ t.sla_label }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty">No tickets match this queue/status filter.</div>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

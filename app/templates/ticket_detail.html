@@ -11,22 +11,30 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     header h1 { margin: 0; font-size: 18px; }
-    nav a { text-decoration: none; color: var(--text); font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: #fff; margin-left: 8px; }
-    main { max-width: 1080px; margin: 24px auto; padding: 0 20px; display: grid; grid-template-columns: 1fr 340px; gap: 24px; align-items: start; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    nav a { text-decoration: none; color: var(--text); font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+    main { max-width: 1120px; margin: 24px auto; padding: 0 20px; display: grid; grid-template-columns: 1fr 350px; gap: 24px; align-items: start; }
     @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
     .card h2 { margin: 0 0 12px; font-size: 16px; }
     .banner { grid-column: 1 / -1; background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok-text); padding: 12px 16px; border-radius: 8px; font-size: 14px; }
     .meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; background: #eef2ff; color: #3730a3; }
-    .msg { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; background: #fff; }
+    .sla-ok { background: #ecfdf3; color: #166534; }
+    .sla-warning { background: #ffedd5; color: #9a3412; }
+    .sla-breached { background: #fee2e2; color: #991b1b; }
+    .sla-met { background: #e0f2fe; color: #075985; }
+    .msg { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; background: #fff; white-space: pre-wrap; }
     .msg.system { background: #f8fafc; border-style: dashed; font-size: 13px; color: var(--muted); }
+    .msg.note { background: #fffbeb; border-color: #fde68a; }
     .msg-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
     label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
     input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 14px; }
-    button { margin-top: 14px; width: 100%; padding: 10px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    button, .btn-link { margin-top: 12px; display: inline-block; text-align: center; padding: 9px 14px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .btn-secondary { background: #e2e8f0; color: #1e293b; }
+    .row-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   </style>
 </head>
 <body>
@@ -34,14 +42,16 @@
     <h1>{{ ticket.ticket_number }} — {{ ticket.subject }}</h1>
     <nav>
       <a href="/">Intake &amp; Queues</a>
-      <a href="/admin">Admin Rules &amp; Accuracy</a>
+      <a href="/workspace">Agent Workspace</a>
+      <a href="/reports">Reports</a>
+      <a href="/admin">Admin Rules</a>
     </nav>
   </header>
 
   <main>
-    {% if rerouted %}
-    <div class="banner">Ticket rerouted and feedback recorded in routing history.</div>
-    {% endif %}
+    {% if rerouted %}<div class="banner">Ticket rerouted and feedback recorded in routing history.</div>{% endif %}
+    {% if replied %}<div class="banner">Message added to ticket thread.</div>{% endif %}
+    {% if status_updated %}<div class="banner">Ticket status updated.</div>{% endif %}
 
     <div>
       <section class="card">
@@ -50,20 +60,48 @@
           <span>Language: <span class="badge">{{ ticket.language }} ({{ ticket.script }})</span></span>
           <span>Category: <span class="badge">{{ ticket.category }}</span></span>
           <span>Urgency: <span class="badge">{{ ticket.urgency }}</span></span>
-          <span>Confidence: <strong>{{ "%.0f"|format(ticket.confidence * 100) }}%</strong></span>
+          <span>Status: <span class="badge">{{ ticket.status }}</span></span>
+          <span>SLA: <span class="badge sla-{{ ticket.sla_state }}">{{ ticket.sla_label }}</span></span>
           <span>Queue: <strong>{{ ticket.queue_slug }}</strong></span>
         </div>
 
-        <h2>Ticket History</h2>
+        <h2>Ticket Thread</h2>
         {% for m in messages %}
-        <div class="msg {% if m.sender_type == 'system' %}system{% endif %}">
+        <div class="msg {% if m.sender_type == 'system' %}system{% elif m.is_internal_note %}note{% endif %}">
           <div class="msg-head">
-            <strong>{{ m.sender_name }} ({{ m.sender_type }})</strong>
+            <strong>
+              {{ m.sender_name }} ({{ m.sender_type }})
+              {% if m.is_internal_note and m.sender_type == 'agent' %}[INTERNAL NOTE]{% endif %}
+            </strong>
             <span>{{ m.created_at }}</span>
           </div>
           <div>{{ m.body }}</div>
         </div>
         {% endfor %}
+      </section>
+
+      <section class="card">
+        <h2>Reply or Add Internal Note</h2>
+        <div class="row-actions" style="margin-bottom:8px;">
+          <a class="btn-link btn-secondary" href="/tickets/{{ ticket.id }}?draft=1" style="margin-top:0;">
+            Draft Reply in {{ ticket.language }}
+          </a>
+          <span style="font-size:12px;color:var(--muted);">Generates a draft in the customer's language that you can edit before sending.</span>
+        </div>
+        <form method="post" action="/tickets/{{ ticket.id }}/reply">
+          <label for="reply_agent">Agent Name</label>
+          <input id="reply_agent" name="agent_name" value="Harsh Patel" required />
+
+          <label for="reply_body">Message</label>
+          <textarea id="reply_body" name="body" rows="7" required placeholder="Write or edit reply in {{ ticket.language }}...">{{ draft_text }}</textarea>
+
+          <label style="display:flex;align-items:center;gap:8px;font-weight:500;">
+            <input type="checkbox" name="is_internal_note" style="width:auto;" />
+            Save as internal note (not visible to customer)
+          </label>
+
+          <button type="submit" style="width:100%;">Send Reply / Save Note</button>
+        </form>
       </section>
 
       <section class="card">
@@ -82,38 +120,57 @@
       </section>
     </div>
 
-    <aside class="card">
-      <h2>Reroute / Correct Ticket</h2>
-      <form method="post" action="/tickets/{{ ticket.id }}/reroute">
-        <label for="agent_name">Agent Name</label>
-        <input id="agent_name" name="agent_name" value="Harsh Patel" required />
+    <aside>
+      <section class="card">
+        <h2>Update Status</h2>
+        <form method="post" action="/tickets/{{ ticket.id }}/status">
+          <label for="status_agent">Agent Name</label>
+          <input id="status_agent" name="agent_name" value="Harsh Patel" required />
 
-        <label for="new_queue_slug">Target Queue</label>
-        <select id="new_queue_slug" name="new_queue_slug">
-          {% for q in queues %}
-          <option value="{{ q.slug }}" {% if q.slug == ticket.queue_slug %}selected{% endif %}>{{ q.name }} ({{ q.slug }})</option>
-          {% endfor %}
-        </select>
+          <label for="status_select">Status</label>
+          <select id="status_select" name="status">
+            {% for s in statuses %}
+            <option value="{{ s }}" {% if s == ticket.status %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+          </select>
 
-        <label for="new_category">Corrected Category</label>
-        <select id="new_category" name="new_category">
-          {% for cat in categories %}
-          <option value="{{ cat }}" {% if cat == ticket.category %}selected{% endif %}>{{ cat }}</option>
-          {% endfor %}
-        </select>
+          <button type="submit" style="width:100%;">Update Status</button>
+        </form>
+      </section>
 
-        <label for="new_urgency">Corrected Urgency</label>
-        <select id="new_urgency" name="new_urgency">
-          {% for u in urgencies %}
-          <option value="{{ u }}" {% if u == ticket.urgency %}selected{% endif %}>{{ u }}</option>
-          {% endfor %}
-        </select>
+      <section class="card">
+        <h2>Reroute / Correct Ticket</h2>
+        <form method="post" action="/tickets/{{ ticket.id }}/reroute">
+          <label for="agent_name">Agent Name</label>
+          <input id="agent_name" name="agent_name" value="Harsh Patel" required />
 
-        <label for="reason">Reason for Correction</label>
-        <textarea id="reason" name="reason" rows="3" placeholder="e.g. Misclassified romanised Bangla billing query"></textarea>
+          <label for="new_queue_slug">Target Queue</label>
+          <select id="new_queue_slug" name="new_queue_slug">
+            {% for q in queues %}
+            <option value="{{ q.slug }}" {% if q.slug == ticket.queue_slug %}selected{% endif %}>{{ q.name }} ({{ q.slug }})</option>
+            {% endfor %}
+          </select>
 
-        <button type="submit">Save Reroute &amp; Feedback</button>
-      </form>
+          <label for="new_category">Corrected Category</label>
+          <select id="new_category" name="new_category">
+            {% for cat in categories %}
+            <option value="{{ cat }}" {% if cat == ticket.category %}selected{% endif %}>{{ cat }}</option>
+            {% endfor %}
+          </select>
+
+          <label for="new_urgency">Corrected Urgency</label>
+          <select id="new_urgency" name="new_urgency">
+            {% for u in urgencies %}
+            <option value="{{ u }}" {% if u == ticket.urgency %}selected{% endif %}>{{ u }}</option>
+            {% endfor %}
+          </select>
+
+          <label for="reason">Reason for Correction</label>
+          <textarea id="reason" name="reason" rows="3" placeholder="e.g. Misclassified romanised Bangla billing query"></textarea>
+
+          <button type="submit" style="width:100%;">Save Reroute &amp; Feedback</button>
+        </form>
+      </section>
     </aside>
   </main>
 </body>
