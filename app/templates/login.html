@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Login — Cehpoint Helpdesk</title>
+  <style>
+    :root { --bg: #f6f8fb; --card: #ffffff; --text: #16202a; --muted: #5b6775; --border: #dfe5ec; --accent: #1d4ed8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); display: grid; place-items: center; min-height: 100vh; padding: 20px; }
+    .card { width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 24px; }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    .err { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 10px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+    input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 14px; }
+    button { margin-top: 16px; width: 100%; padding: 10px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .back { display: block; text-align: center; margin-top: 14px; font-size: 13px; color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Agent &amp; Admin Login</h1>
+    <p>Sign in to access the workspace, reports, and routing rules.</p>
+    {% if error %}<div class="err">{{ error }}</div>{% endif %}
+    <form method="post" action="/login">
+      <input type="hidden" name="next_url" value="{{ next_url }}" />
+      <label for="username">Username</label>
+      <input id="username" name="username" required autofocus />
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required />
+      <button type="submit">Sign In</button>
+    </form>
+    <a class="back" href="/">&larr; Back to Public Ticket Form</a>
+  </div>
+</body>
+</html>

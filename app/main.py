@@ -3,17 +3,27 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from app.auth import (
+    SESSION_COOKIE,
+    authenticate_user,
+    create_session_token,
+    get_current_user,
+    require_admin,
+    require_user,
+)
 from app.db import get_connection, init_db, utc_now_iso
 from app.drafter import draft_reply
 from app.intake import create_and_route_ticket
+from app.rate_limit import enforce_public_rate_limit
 from app.reports import build_reports
 from app.routing import create_rule, list_rules, reroute_ticket, toggle_rule, update_rule
 from app.settings import BASE_DIR, load_settings
@@ -25,6 +35,7 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 CATEGORIES = ["billing", "technical", "security_incident", "account", "other"]
 URGENCIES = ["low", "medium", "high", "urgent"]
 STATUSES = ["open", "in_progress", "waiting", "resolved", "closed"]
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 @asynccontextmanager
@@ -35,7 +46,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Cehpoint Trilingual Helpdesk",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
 )
 
@@ -46,6 +57,21 @@ class TicketCreatePayload(BaseModel):
     subject: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1, max_length=5000)
     source: str = Field(default="email_json", pattern="^(web|email_json)$")
+
+    @field_validator("customer_name", "subject", "body")
+    @classmethod
+    def must_not_be_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Field cannot be blank.")
+        return v.strip()
+
+    @field_validator("customer_email")
+    @classmethod
+    def valid_email(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not EMAIL_RE.match(cleaned):
+            raise ValueError("Invalid email address.")
+        return cleaned
 
 
 class ReroutePayload(BaseModel):
@@ -95,6 +121,15 @@ def _attach_sla(rows: list[object]) -> list[dict[str, object]]:
     return enriched
 
 
+def _html_auth_or_redirect(request: Request, admin_only: bool = False) -> dict[str, object] | RedirectResponse:
+    user = get_current_user(request)
+    if user is None:
+        return RedirectResponse(url=f"/login?next_url={request.url.path}", status_code=303)
+    if admin_only and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin role required.")
+    return user
+
+
 @app.get("/health")
 def health() -> dict[str, object]:
     """Return service health, queue count, and ticket count."""
@@ -102,6 +137,52 @@ def health() -> dict[str, object]:
         queue_count = conn.execute("SELECT COUNT(*) FROM queues").fetchone()[0]
         ticket_count = conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]
     return {"status": "ok", "queues": queue_count, "tickets": ticket_count}
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, next_url: str = "/workspace", error: str = "") -> HTMLResponse:
+    """Render agent/admin login form."""
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"next_url": next_url, "error": error},
+    )
+
+
+@app.post("/login")
+def login_submit(
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+    next_url: str = Form("/workspace"),
+):
+    """Authenticate agent/admin and set signed HTTP-only session cookie."""
+    with get_connection() as conn:
+        user = authenticate_user(conn, username, password)
+    if user is None:
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"next_url": next_url, "error": "Invalid username or password."},
+            status_code=401,
+        )
+    safe_next = next_url if next_url.startswith("/") else "/workspace"
+    resp = RedirectResponse(url=safe_next, status_code=303)
+    resp.set_cookie(
+        key=SESSION_COOKIE,
+        value=create_session_token(user),
+        httponly=True,
+        samesite="lax",
+    )
+    return resp
+
+
+@app.post("/logout")
+def logout() -> RedirectResponse:
+    """Clear session cookie and return to public home page."""
+    resp = RedirectResponse(url="/", status_code=303)
+    resp.delete_cookie(SESSION_COOKIE)
+    return resp
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -112,6 +193,7 @@ def index(
     queue_filter: str | None = None,
 ) -> HTMLResponse:
     """Render the public ticket submission form and live queue view."""
+    user = get_current_user(request)
     with get_connection() as conn:
         queues = conn.execute(
             """
@@ -156,7 +238,53 @@ def index(
             "created_ticket": created,
             "created_queue": queue,
             "queue_filter": queue_filter,
+            "current_user": user,
         },
+    )
+
+
+@app.post("/tickets", dependencies=[Depends(enforce_public_rate_limit)])
+def submit_ticket_form(
+    customer_name: str = Form(...),
+    customer_email: str = Form(...),
+    subject: str = Form(...),
+    body: str = Form(...),
+) -> RedirectResponse:
+    """Handle HTML form ticket submission with validation and rate limiting."""
+    name_clean = customer_name.strip()
+    email_clean = customer_email.strip()
+    subject_clean = subject.strip()
+    body_clean = body.strip()
+
+    if not name_clean or not subject_clean or not body_clean:
+        raise HTTPException(status_code=400, detail="Name, subject, and message are required.")
+    if not EMAIL_RE.match(email_clean):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if len(subject_clean) > 200 or len(body_clean) > 5000:
+        raise HTTPException(status_code=400, detail="Subject or message exceeds maximum length.")
+
+    ticket = create_and_route_ticket(
+        customer_name=name_clean,
+        customer_email=email_clean,
+        subject=subject_clean,
+        body=body_clean,
+        source="web",
+    )
+    return RedirectResponse(
+        url=f"/?created={ticket['ticket_number']}&queue={ticket['queue_slug']}",
+        status_code=303,
+    )
+
+
+@app.post("/api/tickets", status_code=201, dependencies=[Depends(enforce_public_rate_limit)])
+def submit_ticket_api(payload: TicketCreatePayload) -> dict[str, object]:
+    """Accept JSON ticket intake (email-style JSON import) with validation and rate limiting."""
+    return create_and_route_ticket(
+        customer_name=payload.customer_name,
+        customer_email=payload.customer_email,
+        subject=payload.subject,
+        body=payload.body,
+        source=payload.source,
     )
 
 
@@ -165,8 +293,12 @@ def workspace(
     request: Request,
     queue_filter: str | None = None,
     status_filter: str | None = None,
-) -> HTMLResponse:
+):
     """Render the agent workspace with queue/status filters and SLA timers."""
+    auth = _html_auth_or_redirect(request)
+    if isinstance(auth, RedirectResponse):
+        return auth
+
     with get_connection() as conn:
         queues = conn.execute(
             """
@@ -214,43 +346,8 @@ def workspace(
             "statuses": STATUSES,
             "queue_filter": queue_filter,
             "status_filter": status_filter,
+            "current_user": auth,
         },
-    )
-
-
-@app.post("/tickets")
-def submit_ticket_form(
-    customer_name: str = Form(...),
-    customer_email: str = Form(...),
-    subject: str = Form(...),
-    body: str = Form(...),
-) -> RedirectResponse:
-    """Handle HTML form ticket submission and redirect to queue view."""
-    if not customer_name.strip() or not subject.strip() or not body.strip():
-        raise HTTPException(status_code=400, detail="Name, subject, and message are required.")
-
-    ticket = create_and_route_ticket(
-        customer_name=customer_name,
-        customer_email=customer_email,
-        subject=subject,
-        body=body,
-        source="web",
-    )
-    return RedirectResponse(
-        url=f"/?created={ticket['ticket_number']}&queue={ticket['queue_slug']}",
-        status_code=303,
-    )
-
-
-@app.post("/api/tickets", status_code=201)
-def submit_ticket_api(payload: TicketCreatePayload) -> dict[str, object]:
-    """Accept JSON ticket intake (email-style JSON import) and return routed ticket."""
-    return create_and_route_ticket(
-        customer_name=payload.customer_name,
-        customer_email=payload.customer_email,
-        subject=payload.subject,
-        body=payload.body,
-        source=payload.source,
     )
 
 
@@ -262,8 +359,12 @@ def ticket_detail(
     replied: int = 0,
     status_updated: int = 0,
     draft: int = 0,
-) -> HTMLResponse:
+):
     """Render ticket thread, SLA timer, reply drafter, status control, and reroute form."""
+    auth = _html_auth_or_redirect(request)
+    if isinstance(auth, RedirectResponse):
+        return auth
+
     with get_connection() as conn:
         ticket_row = conn.execute(
             """
@@ -322,11 +423,12 @@ def ticket_detail(
             "replied": bool(replied),
             "status_updated": bool(status_updated),
             "draft_text": draft_text,
+            "current_user": auth,
         },
     )
 
 
-@app.get("/api/tickets/{ticket_id}/draft")
+@app.get("/api/tickets/{ticket_id}/draft", dependencies=[Depends(require_user)])
 def draft_reply_api(ticket_id: int) -> dict[str, str]:
     """Generate an editable reply draft in the customer's language."""
     with get_connection() as conn:
@@ -351,17 +453,22 @@ def draft_reply_api(ticket_id: int) -> dict[str, str]:
 
 @app.post("/tickets/{ticket_id}/reply")
 def reply_ticket_form(
+    request: Request,
     ticket_id: int,
-    agent_name: str = Form("Harsh Patel"),
+    agent_name: str = Form("Agent"),
     body: str = Form(...),
     is_internal_note: str | None = Form(None),
 ) -> RedirectResponse:
     """Save an agent reply or internal note on a ticket."""
+    auth = _html_auth_or_redirect(request)
+    if isinstance(auth, RedirectResponse):
+        return auth
     if not body.strip():
         raise HTTPException(status_code=400, detail="Reply body cannot be empty.")
 
     now = utc_now_iso()
     internal = 1 if is_internal_note == "on" else 0
+    sender = str(auth.get("display_name") or agent_name).strip()
     with get_connection() as conn:
         ticket = conn.execute("SELECT id, status FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
         if ticket is None:
@@ -372,7 +479,7 @@ def reply_ticket_form(
             INSERT INTO messages (ticket_id, sender_type, sender_name, body, is_internal_note, created_at)
             VALUES (?, 'agent', ?, ?, ?, ?)
             """,
-            (ticket_id, agent_name.strip() or "Agent", body.strip(), internal, now),
+            (ticket_id, sender, body.strip(), internal, now),
         )
         if not internal and ticket["status"] == "open":
             conn.execute(
@@ -386,7 +493,7 @@ def reply_ticket_form(
     return RedirectResponse(url=f"/tickets/{ticket_id}?replied=1", status_code=303)
 
 
-@app.post("/api/tickets/{ticket_id}/reply", status_code=201)
+@app.post("/api/tickets/{ticket_id}/reply", status_code=201, dependencies=[Depends(require_user)])
 def reply_ticket_api(ticket_id: int, payload: ReplyPayload) -> dict[str, object]:
     """JSON endpoint to add an agent reply or internal note."""
     now = utc_now_iso()
@@ -416,14 +523,20 @@ def reply_ticket_api(ticket_id: int, payload: ReplyPayload) -> dict[str, object]
 
 @app.post("/tickets/{ticket_id}/status")
 def update_status_form(
+    request: Request,
     ticket_id: int,
-    agent_name: str = Form("Harsh Patel"),
+    agent_name: str = Form("Agent"),
     status: str = Form(...),
 ) -> RedirectResponse:
     """Update ticket status and log audit note."""
+    auth = _html_auth_or_redirect(request)
+    if isinstance(auth, RedirectResponse):
+        return auth
     if status not in STATUSES:
         raise HTTPException(status_code=400, detail="Invalid status.")
+
     now = utc_now_iso()
+    actor = str(auth.get("display_name") or agent_name).strip()
     with get_connection() as conn:
         ticket = conn.execute("SELECT status FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
         if ticket is None:
@@ -437,13 +550,13 @@ def update_status_form(
             INSERT INTO messages (ticket_id, sender_type, sender_name, body, is_internal_note, created_at)
             VALUES (?, 'system', 'Status Audit', ?, 1, ?)
             """,
-            (ticket_id, f"{agent_name.strip() or 'Agent'} changed status: {ticket['status']} -> {status}", now),
+            (ticket_id, f"{actor} changed status: {ticket['status']} -> {status}", now),
         )
         conn.commit()
     return RedirectResponse(url=f"/tickets/{ticket_id}?status_updated=1", status_code=303)
 
 
-@app.post("/api/tickets/{ticket_id}/status")
+@app.post("/api/tickets/{ticket_id}/status", dependencies=[Depends(require_user)])
 def update_status_api(ticket_id: int, payload: StatusPayload) -> dict[str, object]:
     """JSON endpoint to update ticket status."""
     now = utc_now_iso()
@@ -469,20 +582,25 @@ def update_status_api(ticket_id: int, payload: StatusPayload) -> dict[str, objec
 
 @app.post("/tickets/{ticket_id}/reroute")
 def reroute_ticket_form(
+    request: Request,
     ticket_id: int,
-    agent_name: str = Form("Harsh Patel"),
+    agent_name: str = Form("Agent"),
     new_queue_slug: str = Form(...),
     new_category: str = Form(""),
     new_urgency: str = Form(""),
     reason: str = Form(""),
 ) -> RedirectResponse:
     """Handle agent reroute/correction form submission."""
+    auth = _html_auth_or_redirect(request)
+    if isinstance(auth, RedirectResponse):
+        return auth
+    actor = str(auth.get("display_name") or agent_name).strip()
     try:
         with get_connection() as conn:
             reroute_ticket(
                 conn,
                 ticket_id=ticket_id,
-                agent_name=agent_name,
+                agent_name=actor,
                 new_queue_slug=new_queue_slug,
                 new_category=new_category or None,
                 new_urgency=new_urgency or None,
@@ -494,7 +612,7 @@ def reroute_ticket_form(
     return RedirectResponse(url=f"/tickets/{ticket_id}?rerouted=1", status_code=303)
 
 
-@app.post("/api/tickets/{ticket_id}/reroute")
+@app.post("/api/tickets/{ticket_id}/reroute", dependencies=[Depends(require_user)])
 def reroute_ticket_api(ticket_id: int, payload: ReroutePayload) -> dict[str, object]:
     """JSON endpoint to reroute/correct a ticket and record feedback."""
     try:
@@ -513,18 +631,21 @@ def reroute_ticket_api(ticket_id: int, payload: ReroutePayload) -> dict[str, obj
 
 
 @app.get("/reports", response_class=HTMLResponse)
-def reports_page(request: Request) -> HTMLResponse:
+def reports_page(request: Request):
     """Render the operational reports page."""
+    auth = _html_auth_or_redirect(request)
+    if isinstance(auth, RedirectResponse):
+        return auth
     with get_connection() as conn:
         report = build_reports(conn)
     return templates.TemplateResponse(
         request=request,
         name="reports.html",
-        context={"report": report},
+        context={"report": report, "current_user": auth},
     )
 
 
-@app.get("/api/reports")
+@app.get("/api/reports", dependencies=[Depends(require_user)])
 def reports_api() -> dict[str, object]:
     """Return helpdesk metrics as JSON."""
     with get_connection() as conn:
@@ -532,8 +653,12 @@ def reports_api() -> dict[str, object]:
 
 
 @app.get("/admin", response_class=HTMLResponse)
-def admin_page(request: Request, saved: int = 0) -> HTMLResponse:
-    """Render editable routing rules, classifier accuracy, and recent corrections."""
+def admin_page(request: Request, saved: int = 0):
+    """Render editable routing rules, classifier accuracy, and recent corrections (admin only)."""
+    auth = _html_auth_or_redirect(request, admin_only=True)
+    if isinstance(auth, RedirectResponse):
+        return auth
+
     settings = load_settings()
     with get_connection() as conn:
         rules = list_rules(conn)
@@ -560,12 +685,14 @@ def admin_page(request: Request, saved: int = 0) -> HTMLResponse:
             "eval_report": _load_eval_report(),
             "settings": settings,
             "saved": bool(saved),
+            "current_user": auth,
         },
     )
 
 
 @app.post("/admin/rules")
 def create_rule_form(
+    request: Request,
     name: str = Form(...),
     category: str = Form(""),
     urgency: str = Form(""),
@@ -574,6 +701,9 @@ def create_rule_form(
     priority: int = Form(100),
 ) -> RedirectResponse:
     """Create a routing rule from the admin form."""
+    auth = _html_auth_or_redirect(request, admin_only=True)
+    if isinstance(auth, RedirectResponse):
+        return auth
     with get_connection() as conn:
         create_rule(
             conn,
@@ -589,6 +719,7 @@ def create_rule_form(
 
 @app.post("/admin/rules/{rule_id}/update")
 def update_rule_form(
+    request: Request,
     rule_id: int,
     name: str = Form(...),
     category: str = Form(""),
@@ -599,6 +730,9 @@ def update_rule_form(
     is_active: str | None = Form(None),
 ) -> RedirectResponse:
     """Update an existing routing rule from the admin form."""
+    auth = _html_auth_or_redirect(request, admin_only=True)
+    if isinstance(auth, RedirectResponse):
+        return auth
     with get_connection() as conn:
         update_rule(
             conn,
@@ -615,23 +749,26 @@ def update_rule_form(
 
 
 @app.post("/admin/rules/{rule_id}/toggle")
-def toggle_rule_form(rule_id: int) -> RedirectResponse:
+def toggle_rule_form(request: Request, rule_id: int) -> RedirectResponse:
     """Toggle active state of a routing rule."""
+    auth = _html_auth_or_redirect(request, admin_only=True)
+    if isinstance(auth, RedirectResponse):
+        return auth
     with get_connection() as conn:
         toggle_rule(conn, rule_id)
     return RedirectResponse(url="/admin?saved=1", status_code=303)
 
 
-@app.get("/api/rules")
+@app.get("/api/rules", dependencies=[Depends(require_admin)])
 def list_rules_api() -> list[dict[str, object]]:
-    """Return all routing rules as JSON."""
+    """Return all routing rules as JSON (admin only)."""
     with get_connection() as conn:
         return [dict(r) for r in list_rules(conn)]
 
 
-@app.post("/api/rules", status_code=201)
+@app.post("/api/rules", status_code=201, dependencies=[Depends(require_admin)])
 def create_rule_api(payload: RulePayload) -> dict[str, object]:
-    """Create a routing rule via JSON API."""
+    """Create a routing rule via JSON API (admin only)."""
     with get_connection() as conn:
         rule_id = create_rule(
             conn,
@@ -645,9 +782,9 @@ def create_rule_api(payload: RulePayload) -> dict[str, object]:
     return {"id": rule_id, "status": "created"}
 
 
-@app.put("/api/rules/{rule_id}")
+@app.put("/api/rules/{rule_id}", dependencies=[Depends(require_admin)])
 def update_rule_api(rule_id: int, payload: RulePayload) -> dict[str, object]:
-    """Update a routing rule via JSON API."""
+    """Update a routing rule via JSON API (admin only)."""
     with get_connection() as conn:
         update_rule(
             conn,

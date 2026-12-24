@@ -149,6 +149,13 @@
       <a href="/workspace">Agent Workspace</a>
       <a href="/reports">Reports</a>
       <a href="/admin">Admin Rules</a>
+      {% if current_user %}
+      <form method="post" action="/logout" style="display:inline;margin:0;">
+        <button type="submit" style="margin:0;width:auto;padding:6px 12px;background:#e2e8f0;color:#1e293b;font-size:13px;">Logout ({{ current_user.username }})</button>
+      </form>
+      {% else %}
+      <a href="/login">Agent Login</a>
+      {% endif %}
     </nav>
   </header>
 

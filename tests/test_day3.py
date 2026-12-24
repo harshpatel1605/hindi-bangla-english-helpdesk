@@ -8,17 +8,24 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import init_db
+from app.auth import ensure_user
+from app.db import get_connection, init_db
 from app.main import app
+from app.rate_limit import public_rate_limiter
 from app.sla import compute_sla_status
 
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    public_rate_limiter.reset()
     db_file = tmp_path / "test_day3.db"
     monkeypatch.setenv("HELPDESK_DB_PATH", str(db_file))
     init_db(db_file)
+    with get_connection(db_file) as conn:
+        ensure_user(conn, "admin", "Test Admin", "admin123", role="admin")
+        conn.commit()
     with TestClient(app) as c:
+        c.post("/login", data={"username": "admin", "password": "admin123"})
         yield c
 
 
